@@ -1,0 +1,20 @@
+
+# Python virtual environment
+env/
+.venv/
+
+# Environment variables and secrets
+.env
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# IDE settings
+.vscode/
+
+# Vector database
+Data/qdrant_db/
+
+# Jupyter
+.ipynb_checkpoints/
