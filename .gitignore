@@ -14,7 +14,7 @@ __pycache__/
 .vscode/
 
 # Vector database
-Data/qdrant_db/
+Data/qdrant_db/.lock
 
 # Jupyter
 .ipynb_checkpoints/
