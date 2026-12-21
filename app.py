@@ -26,7 +26,7 @@ st.set_page_config(
     page_title="Indian Criminal Laws Assistant",
     page_icon="⚖️",
     layout="wide",
-    initial_sidebar_state="collapsed",
+    initial_sidebar_state="expanded",
 )
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -357,11 +357,6 @@ section[data-testid="stSidebar"] [data-testid="stCaptionContainer"] p { color: v
     -webkit-text-fill-color: #1e3a8a !important;
 }
 
-/* ---------- No sidebar ---------- */
-[data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"],
-[data-testid="collapsedControl"], [data-testid="stSidebarNav"] {
-    display: none !important;
-}
 </style>
 """,
     unsafe_allow_html=True,
@@ -424,25 +419,89 @@ def clear_chat():
 # 5. SETTINGS & ACCESS KEY
 # ==================================================
 
-# Fixed defaults for how answers are searched and shown
-top_k_per_query = 4
-use_multi_query = True
-show_sources = True
+def get_saved_key(name: str) -> str:
+  """Reads a key from Streamlit secrets (when deployed) or the .env file."""
+  try:
+    if name in st.secrets:
+      return str(st.secrets[name]).strip()
+  except Exception:
+    pass  # no secrets file, e.g. when running locally
+  return os.getenv(name, "").strip()
 
-gemini_key = os.getenv("GEMINI_API_KEY", "")
 
-if not gemini_key:
-  gemini_key = st.text_input(
-      "Access key",
+env_key = get_saved_key("GEMINI_API_KEY")
+
+hf_token = get_saved_key("HF_TOKEN")
+if hf_token:
+  os.environ["HF_TOKEN"] = hf_token
+
+with st.sidebar:
+  st.header("Settings")
+
+  st.subheader("Access key")
+  typed_key = st.text_input(
+      "Paste your access key",
       type="password",
-      help="Paste your access key here. You can also save it in the .env file.",
+      placeholder="Paste key here",
+      help=(
+          "A key typed here is used instead of the app's saved key."
+      ),
+  ).strip()
+
+  # A key typed in the box always wins over the saved key
+  gemini_key = typed_key or env_key
+
+  if typed_key:
+    note("Using the key you entered")
+  elif env_key:
+    note("Using the app's saved key")
+  else:
+    note("Enter your access key to get started")
+
+  st.divider()
+
+  st.subheader("How thorough to be")
+  top_k_per_query = st.slider(
+      "Sections to look up per topic",
+      min_value=2,
+      max_value=8,
+      value=4,
+      help="Higher numbers give fuller answers but take a little longer.",
   )
 
-if gemini_key:
-  os.environ["GEMINI_API_KEY"] = gemini_key
-else:
-  note("Enter your access key above to get started.")
+  use_multi_query = st.checkbox(
+      "Split questions that cover several laws",
+      value=True,
+      help=(
+          "When a question touches more than one law, each part is looked up"
+          " on its own so nothing is missed."
+      ),
+  )
+
+  show_sources = st.checkbox(
+      "Show section references and source text",
+      value=True,
+  )
+
+  st.divider()
+
+  st.button(
+      "Clear conversation",
+      on_click=clear_chat,
+      use_container_width=True,
+  )
+
+  st.divider()
+  st.caption(
+      "This assistant gives general legal information. It is not a substitute"
+      " for advice from a lawyer."
+  )
+
+if not gemini_key:
+  note("Enter your access key in the sidebar to get started.")
   st.stop()
+
+os.environ["GEMINI_API_KEY"] = gemini_key
 
 
 # ==================================================
@@ -522,14 +581,16 @@ class SubQueries(BaseModel):
 
 
 @st.cache_resource
-def load_llm():
-  llm_instance = init_chat_model("google_genai:gemini-3.5-flash-lite")
+def load_llm(api_key: str):
+  llm_instance = init_chat_model(
+      "google_genai:gemini-3.5-flash-lite", api_key=api_key
+  )
   planner_instance = llm_instance.with_structured_output(SubQueries)
   return llm_instance, planner_instance
 
 
 try:
-  llm, query_planner = load_llm()
+  llm, query_planner = load_llm(gemini_key)
 except Exception as e:
   st.error(f"The assistant could not connect. Check your access key. Details: {e}")
   st.stop()
@@ -904,9 +965,6 @@ with chat_tab:
 
   st.write("")
 
-  if st.session_state.messages:
-    st.button("Clear conversation", on_click=clear_chat)
-
   # Earlier messages
   for message in st.session_state.messages:
     with st.chat_message(message["role"]):
@@ -1004,7 +1062,14 @@ with chat_tab:
 
         except Exception as e:
           answer = "Something went wrong while answering your question."
-          st.error(f"{answer} Please try again. Details: {e}")
+          if "API_KEY_INVALID" in str(e) or "API key not valid" in str(e):
+            answer = (
+                "The access key was not accepted. Please paste a valid key in"
+                " the sidebar under Settings, then ask again."
+            )
+            st.error(answer)
+          else:
+            st.error(f"{answer} Please try again. Details: {e}")
 
     st.session_state.messages.append({
         "role": "assistant",
